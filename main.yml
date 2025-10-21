@@ -1,0 +1,40 @@
+---
+- name: Apply RHEL 9 STIG to target hosts
+  hosts: "{{ run_against }}" 
+  become: yes 
+
+  pre_tasks:
+    - name: Install yum-utils
+      ansible.builtin.package:
+        name: yum-utils
+        state: present
+
+  tasks:
+    - name: Run the CaC STIG role
+      ansible.builtin.import_role:
+        name: ansible-role-rhel9-stig
+
+  post_tasks:
+    - name: Check if a reboot is required
+      ansible.builtin.command: needs-restarting -r
+      register: reboot_check
+      failed_when: false
+      changed_when: reboot_check.rc == 1
+
+    - name: List services that need restarting
+      ansible.builtin.command: needs-restarting -s
+      register: reboot_reasons
+      when: reboot_check.rc == 1
+
+    - name: Display reboot reasons
+      ansible.builtin.debug:
+        msg: "Reboot is required due to the following services: {{ reboot_reasons.stdout_lines }}"
+      when: reboot_check.rc == 1
+
+    - name: Reboot the system if required
+      ansible.builtin.reboot:
+        msg: "Rebooting to apply RHEL 9 STIG changes"
+        connect_timeout: 5
+        reboot_timeout: 600
+      when: reboot_check.rc == 1
+        
